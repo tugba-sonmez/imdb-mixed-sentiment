@@ -1,12 +1,14 @@
 import argparse
 import csv
+import hashlib
 import json
 import random
 import re
 import shutil
 import tarfile
 import tempfile
-from collections import Counter
+import zipfile
+from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -22,6 +24,9 @@ IMDB_URL = "https://ai.stanford.edu/~amaas/data/sentiment/aclImdb_v1.tar.gz"
 IMDB_FILE = Path(__file__).resolve().parent / ".data" / "aclImdb_v1.tar.gz"
 IMDB_MIXED_LABELS = Path(__file__).resolve().parent / "examples" / "imdb_mixed_labels.csv"
 IMDB_MIXED_DEV_LABELS = IMDB_MIXED_LABELS.with_name("imdb_mixed_dev_labels.csv")
+MOBO_URL = "https://zenodo.org/records/6348894/files/MOBO%20Dataset.zip?download=1"
+MOBO_FILE = IMDB_FILE.with_name("mobo-0.2.zip")
+MOBO_SHA256 = "8edb76cf834ab01a0dac34d2d06468368424bdbe1143fce1c56d121f476d94e6"
 LABELS = ("NEGATIVE", "POSITIVE", "MIXED")
 STRONG_EVIDENCE = 0.85
 MIN_EVIDENCE_SHARE = 0.35
@@ -89,6 +94,39 @@ def imdb_mixed_sample(labels_path=IMDB_MIXED_LABELS):
     }
     with tarfile.open(cached_download(IMDB_URL, IMDB_FILE), "r:gz") as archive:
         return read_imdb_reviews(archive, picked)
+
+
+def mobo_sample():
+    archive_path = cached_download(MOBO_URL, MOBO_FILE)
+    if hashlib.sha256(archive_path.read_bytes()).hexdigest() != MOBO_SHA256:
+        raise ValueError("The MOBO archive does not match the published v0.2 release.")
+    # The release codes 0/1 as positive/negative and 2/3 as plot/other.
+    sentiment_labels = {0: "POSITIVE", 1: "NEGATIVE"}
+    groups = defaultdict(list)
+    with zipfile.ZipFile(archive_path) as archive, archive.open("IMDB_annotated.json") as records:
+        for line in records:
+            row = json.loads(line)
+            meta = row["meta"]
+            labels = {annotation["label"] for annotation in row["annotations"]}
+            groups[meta["doc_index"]].append((int(meta["sent_index"]), row["text"], labels))
+
+    reviews = []
+    for sentences in groups.values():
+        sentences.sort(key=lambda sentence: sentence[0])
+        if [index for index, _, _ in sentences] != list(range(len(sentences))):
+            continue
+        if any(len(labels) != 1 for _, _, labels in sentences):
+            continue
+        polarities = {
+            sentiment_labels[label]
+            for _, _, labels in sentences
+            for label in labels
+            if label in sentiment_labels
+        }
+        if polarities:
+            text = " ".join(sentence for _, sentence, _ in sentences)
+            reviews.append({"text": text, "label": "MIXED" if len(polarities) == 2 else polarities.pop()})
+    return reviews
 
 
 class Classifier:
@@ -179,6 +217,7 @@ def main():
     mode.add_argument("--imdb-sample", action="store_true", help="Evaluate 100 IMDb test reviews.")
     mode.add_argument("--imdb-mixed", action="store_true", help="Evaluate reference labels for real mixed IMDb reviews.")
     mode.add_argument("--imdb-mixed-dev", action="store_true", help="Evaluate the development set used for rule selection.")
+    mode.add_argument("--mobo", action="store_true", help="Evaluate labels derived from the human-annotated MOBO sentences.")
     parser.add_argument(
         "--mixed-share", type=float, default=MIN_EVIDENCE_SHARE,
         help="Minimum share of evidence for each polarity, from 0 to 0.5 (default: 0.35).",
@@ -198,6 +237,8 @@ def main():
         rows = imdb_mixed_sample()
     elif args.imdb_mixed_dev:
         rows = imdb_mixed_sample(IMDB_MIXED_DEV_LABELS)
+    elif args.mobo:
+        rows = mobo_sample()
     else:
         with args.evaluate.open(encoding="utf-8-sig", newline="") as stream:
             rows = list(csv.DictReader(stream))

@@ -31,6 +31,8 @@ Değerlendirmeleri çalıştırmak için aşağıdaki komutları kullanın. IMDb
 .\.venv\Scripts\python.exe sentiment.py --imdb-mixed
 .\.venv\Scripts\python.exe sentiment.py --imdb-mixed --mixed-share 0.30
 .\.venv\Scripts\python.exe sentiment.py --imdb-mixed-dev --mixed-share 0.30
+.\.venv\Scripts\python.exe sentiment.py --mobo
+.\.venv\Scripts\python.exe sentiment.py --mobo --mixed-share 0.30
 ```
 
 Komutlar doğruluk, makro F1, sınıf başına precision, recall ve F1 ile karışıklık matrisini JSON olarak döndürür.
@@ -68,8 +70,20 @@ Referans etiketlerini bir dil modeli, sınıflandırıcının tahminlerini görm
 
 Bölüm oranı ve model skoru eşiklerini, bağlaç şartını ve uzunluğa göre ağırlıklandırmayı önce [22 ayrı gerçek yorumda](examples/imdb_mixed_dev_labels.csv) karşılaştırdım. Bu sette karma F1 skoru 0,364’ten 0,500’e çıktı. Aynı dil modeli etiketleme yöntemiyle hazırlanan geliştirme setinden iki oyun yorumu değerlendirme öncesi çıkarıldı. %30 oranı ve 0,85 skoru bu geliştirme setinde seçildi. 36 yorumluk örnekte %30 eşik, üç ek karma yorumu yakaladı ve dokuz tek kutuplu yorumu karma işaretledi. 100 IMDb yorumunda %35 eşik daha fazla ikili etiketle eşleştiği için varsayılan olarak kullanılıyor.
 
+### İnsan etiketli cümlelerden yorum düzeyi değerlendirme
+
+MOBO v0.2 arşivindeki IMDb cümlelerini yorum kimliği ve cümle sırasına göre birleştirdim. Arşivdeki her cümlesi tek bir etiket değeri taşıyan ve en az bir olumlu veya olumsuz cümlesi olan yorumları kullandım. Olumlu ve olumsuz insan etiketlerinin ikisi de bulunan yorumlar `MIXED` sayıldı. Bu kuralla 59 olumlu, 8 olumsuz ve 26 karma olmak üzere 93 yorum elde edildi. Normalize edilmiş metinde önceki IMDb değerlendirmeleriyle tam eşleşme bulunmadı. Model ve eşikler bu ölçüm öncesinde sabitlendi. [MOBO v0.2 arşivi (CC BY 4.0)](https://zenodo.org/records/6348894) · [Etiketleme yöntemi](https://aclanthology.org/2021.naacl-main.228/)
+
+| Yöntem | Doğruluk | Makro F1 | Karma precision | Karma recall | Karma F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Yorumun tamamı | 62/93 (%66,7) | 0,441 | — | 0/26 (%0) | 0,000 |
+| Bölüm bazlı, %35 eşik | 56/93 (%60,2) | 0,523 | 8/24 (%33,3) | 8/26 (%30,8) | 0,320 |
+| Bölüm bazlı, %30 eşik | 57/93 (%61,3) | 0,580 | 14/36 (%38,9) | 14/26 (%53,8) | 0,452 |
+
+%30 eşik, %35’e göre altı ek karma yorumu yakaladı ve toplamda bir ek doğru tahmin üretti. Tablodaki karma sınıfı, cümle etiketlerinden türetilmiş bir referans. İnsanların yorumu bir bütün olarak nasıl etiketleyeceğini ve IMDb genelindeki sınıf dağılımını ölçmek için ayrıca değerlendirme gerekir. Komut, arşivi ilk çalıştırmada Zenodo’dan indirir ve dosyanın sağlama toplamını kontrol eder.
+
 ## İyileştirme alanları
 
-- Karma etiketleri birden fazla insan değerlendiriciyle doğrulayıp anlaşmazlıkları incelemek.
+- Yorum düzeyinde bağımsız insan etiketleri toplayıp cümle etiketlerinden türetilen sonuçlarla anlaşmazlıkları incelemek.
 - Eşik seçimini daha büyük bir doğrulama kümesinde tekrarlayıp sonucu insan etiketli, daha önce görülmemiş bir test kümesinde ölçmek.
 - İroni, olumsuzlama ve çok uzun yorumlar için hata analizi yapmak. Model, her çağrıda metni 512 token ile sınırlar.
