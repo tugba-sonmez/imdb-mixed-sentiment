@@ -27,9 +27,10 @@ Değerlendirmeleri çalıştırmak için aşağıdaki komutları kullanın. IMDb
 ```powershell
 .\.venv\Scripts\python.exe sentiment.py --evaluate examples/reviews.csv
 .\.venv\Scripts\python.exe sentiment.py --imdb-sample
+.\.venv\Scripts\python.exe sentiment.py --imdb-mixed
 ```
 
-Komutlar doğruluk, makro F1, sınıf başına F1 ve karışıklık matrisini JSON olarak döndürür.
+Komutlar doğruluk, makro F1, sınıf başına precision, recall ve F1 ile karışıklık matrisini JSON olarak döndürür.
 
 ## Değerlendirme
 
@@ -51,8 +52,19 @@ Küçük ve sentetik örneklerdeki sonuç, doğal yorumlarda üç sınıflı ba�
 
 İlk denemede her iki yönde birer güçlü bölüm yeterli sayılıyordu. Bu kural 90 yorumu karma işaretledi. Bölüm oranı eşiği bu bulgudan sonra eklendi ve aynı 100 yorumda karma tahminlerin sayısı 24’e indi. Bu sonuç bir geliştirme ölçümüdür. Doğal yorumlarda karma duygu başarısını ölçmek için gerçek karma etiketleri gerekir.
 
+**Karma duygu içeren gerçek yorumlar.** IMDb’nin etiketsiz bölümünden 36 gerçek yorum seçildi. İlk grupta 16 karşıtlık bağlacı içeren ve 8 bu bağlaçları içermeyen kısa yorum var. Diğer 12 yorum, karşıtlık bağlacının çevresinde olumlu ve olumsuz sözcükler bulunan örneklerden seçildi. Sonuçları tekrar üretmek için [yorum kimlikleri ve referans etiketleri](examples/imdb_mixed_labels.csv) yeterli. Komut, yorumları Stanford arşivinden yerelde okur.
+
+Referans etiketlerini bir dil modeli, sınıflandırıcının tahminlerini görmeden yorumları okuyarak atadı. Bir filme ilişkin belirgin bir övgü ve belirgin bir eleştiri aynı yorumda bulunuyorsa `MIXED` kullanıldı. İnsan doğrulaması yapılmadı. Küçük örneklem, karşıtlık içeren yorumlar ağırlıkta seçildiği için genel IMDb dağılımını temsil etmiyor. Ölçümde mevcut eşikler kullanıldı.
+
+| Yöntem | Doğruluk | Makro F1 | Karma precision | Karma recall | Karma F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Yorumun tamamı | 28/36 (%77,8) | 0,571 | — | 0/7 (%0) | 0,000 |
+| Bölüm bazlı | 24/36 (%66,7) | 0,653 | 4/12 (%33,3) | 4/7 (%57,1) | 0,421 |
+
+Bölüm bazlı kural, referans etiketlere göre dört karma yorumu buldu. Sekiz olumlu veya olumsuz yorumu karma saydı, üç karma yorumu da kaçırdı.
+
 ## İyileştirme alanları
 
-- Doğal yorumlardan bağımsız bir karma değerlendirme kümesi oluşturup karma sınıfı için precision, recall ve F1 ölçmek.
+- Karma etiketleri birden fazla insan değerlendiriciyle doğrulayıp anlaşmazlıkları incelemek.
 - Model skoru eşiğini ve bölüm oranını ayrı bir doğrulama kümesinde seçip bağımsız bir test kümesinde son ölçümü yapmak.
 - İroni, olumsuzlama ve çok uzun yorumlar için hata analizi yapmak. Model, her çağrıda metni 512 token ile sınırlar.

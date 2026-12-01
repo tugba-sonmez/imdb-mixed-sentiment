@@ -20,6 +20,7 @@ MODEL_REVISION = "0b6928efcb76139cae2c6881d49cda67fe119f42"
 MODEL_DIR = Path(__file__).resolve().parent / ".models" / MODEL_REVISION
 IMDB_URL = "https://ai.stanford.edu/~amaas/data/sentiment/aclImdb_v1.tar.gz"
 IMDB_FILE = Path(__file__).resolve().parent / ".data" / "aclImdb_v1.tar.gz"
+IMDB_MIXED_LABELS = Path(__file__).resolve().parent / "examples" / "imdb_mixed_labels.csv"
 LABELS = ("NEGATIVE", "POSITIVE", "MIXED")
 STRONG_EVIDENCE = 0.85
 MIN_EVIDENCE_SHARE = 0.35
@@ -47,9 +48,21 @@ def model_file(name):
     )
 
 
+def read_imdb_reviews(archive, labels_by_path):
+    rows = []
+    # Read in archive order to avoid seeking backward through the compressed file.
+    for member in archive.getmembers():
+        if member.name in labels_by_path and member.isfile():
+            with archive.extractfile(member) as stream:
+                text = stream.read().decode("utf-8").replace("<br />", " ")
+            rows.append({"text": text, "label": labels_by_path[member.name]})
+    if len(rows) != len(labels_by_path):
+        raise ValueError("The IMDb archive does not match the selected review IDs.")
+    return rows
+
+
 def imdb_test_sample():
     randomizer = random.Random(42)
-    rows = []
     with tarfile.open(cached_download(IMDB_URL, IMDB_FILE), "r:gz") as archive:
         files = sorted(
             member.name
@@ -60,13 +73,21 @@ def imdb_test_sample():
         for folder, label in (("neg", "NEGATIVE"), ("pos", "POSITIVE")):
             names = [name for name in files if name.startswith(f"aclImdb/test/{folder}/")]
             picked.update(dict.fromkeys(randomizer.sample(names, 50), label))
-        # Read in archive order to avoid seeking backward through the compressed file.
-        for member in archive.getmembers():
-            if member.name in picked:
-                with archive.extractfile(member) as stream:
-                    text = stream.read().decode("utf-8").replace("<br />", " ")
-                rows.append({"text": text, "label": picked[member.name]})
-    return rows
+        return read_imdb_reviews(archive, picked)
+
+
+def imdb_mixed_sample():
+    with IMDB_MIXED_LABELS.open(encoding="utf-8", newline="") as stream:
+        labels = list(csv.DictReader(stream))
+    review_ids = [row["review_id"] for row in labels]
+    if len(set(review_ids)) != len(labels) or any(not review_id.isascii() or not review_id.isdecimal() for review_id in review_ids):
+        raise ValueError("Expected unique numeric IMDb review IDs.")
+    picked = {
+        f"aclImdb/train/unsup/{row['review_id']}_0.txt": row["label"]
+        for row in labels
+    }
+    with tarfile.open(cached_download(IMDB_URL, IMDB_FILE), "r:gz") as archive:
+        return read_imdb_reviews(archive, picked)
 
 
 class Classifier:
@@ -125,18 +146,25 @@ def metrics(expected, predicted):
     for actual, guess in zip(expected, predicted, strict=True):
         matrix[actual][guess] += 1
     f1 = {}
+    precision = {}
+    recall = {}
     for label in LABELS:
         support = sum(matrix[label].values())
         if support == 0:
             continue
         hits = matrix[label][label]
-        total = support + sum(row[label] for row in matrix.values())
+        predictions = sum(row[label] for row in matrix.values())
+        total = support + predictions
         f1[label] = 2 * hits / total
+        precision[label] = hits / predictions if predictions else 0.0
+        recall[label] = hits / support
     return {
         "samples": len(expected),
         "accuracy": sum(matrix[label][label] for label in LABELS) / len(expected),
         "macro_f1": sum(f1.values()) / len(f1),
         "mixed_predictions": sum(row["MIXED"] for row in matrix.values()),
+        "precision_by_label": precision,
+        "recall_by_label": recall,
         "f1_by_label": f1,
         "confusion_matrix": matrix,
     }
@@ -148,6 +176,7 @@ def main():
     mode.add_argument("--text", help="Classify one review.")
     mode.add_argument("--evaluate", type=Path, help="Evaluate a CSV with text and label columns.")
     mode.add_argument("--imdb-sample", action="store_true", help="Evaluate 100 IMDb test reviews.")
+    mode.add_argument("--imdb-mixed", action="store_true", help="Evaluate reference labels for real mixed IMDb reviews.")
     args = parser.parse_args()
     if args.text is not None:
         if not args.text.strip():
@@ -157,6 +186,8 @@ def main():
 
     if args.imdb_sample:
         rows = imdb_test_sample()
+    elif args.imdb_mixed:
+        rows = imdb_mixed_sample()
     else:
         with args.evaluate.open(encoding="utf-8-sig", newline="") as stream:
             rows = list(csv.DictReader(stream))
