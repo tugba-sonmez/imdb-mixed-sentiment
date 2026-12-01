@@ -6,7 +6,7 @@
 
 1. Önceden eğitilmiş DistilBERT modeli yorumu bir bütün olarak değerlendirir. Bu ikili tahmin, karşılaştırma için temel yöntemdir.
 2. Aynı model, cümlelere ve `but` veya `yet` gibi karşıtlık bağlaçlarıyla ayrılan bölümlere uygulanır.
-3. Skoru 0,85 veya üzerindeki bölümler kanıt olarak sayılır. Olumlu ve olumsuz kanıtların her biri toplam bölüm sayısının en az %35’ine ulaştığında sonuç `MIXED` olur. Diğer durumlarda yorumun tamamı için verilen ikili tahmin kullanılır.
+3. Skoru 0,85 veya üzerindeki bölümler kanıt olarak sayılır. Olumlu ve olumsuz kanıtların her biri toplam bölüm sayısının en az %35’ine ulaştığında sonuç `MIXED` olur. Diğer durumlarda yorumun tamamı için verilen ikili tahmin kullanılır. `--mixed-share 0.30` seçeneği daha fazla karma yorumu yakalamak için denenebilir.
 
 Bu repodaki uygulama kodu, karma karar kuralını, bölüm bazında açıklanabilir çıktıyı ve değerlendirme aracını içerir. İkili tahmin için SST-2 üzerinde önceden ince ayar yapılmış bir modelin sabit sürümdeki quantized ONNX dönüşümü CPU’da çalışır. Model skoru, ölçülmüş bir güvenilirlik oranı olarak yorumlanmamalıdır. [DistilBERT model kartı](https://huggingface.co/distilbert/distilbert-base-uncased-finetuned-sst-2-english) · [ONNX ağırlıkları](https://huggingface.co/Xenova/distilbert-base-uncased-finetuned-sst-2-english)
 
@@ -27,7 +27,10 @@ Değerlendirmeleri çalıştırmak için aşağıdaki komutları kullanın. IMDb
 ```powershell
 .\.venv\Scripts\python.exe sentiment.py --evaluate examples/reviews.csv
 .\.venv\Scripts\python.exe sentiment.py --imdb-sample
+.\.venv\Scripts\python.exe sentiment.py --imdb-sample --mixed-share 0.30
 .\.venv\Scripts\python.exe sentiment.py --imdb-mixed
+.\.venv\Scripts\python.exe sentiment.py --imdb-mixed --mixed-share 0.30
+.\.venv\Scripts\python.exe sentiment.py --imdb-mixed-dev --mixed-share 0.30
 ```
 
 Komutlar doğruluk, makro F1, sınıf başına precision, recall ve F1 ile karışıklık matrisini JSON olarak döndürür.
@@ -48,23 +51,25 @@ Küçük ve sentetik örneklerdeki sonuç, doğal yorumlarda üç sınıflı ba�
 | Yöntem | İkili etiketlerle eşleşme | Makro F1 | `MIXED` tahmini |
 | --- | ---: | ---: | ---: |
 | Yorumun tamamı | 88/100 (%88) | 0,880 | 0 |
-| Bölüm bazlı | 69/100 (%69) | 0,784 | 24 |
+| Bölüm bazlı, %35 eşik | 69/100 (%69) | 0,784 | 24 |
+| Bölüm bazlı, %30 eşik | 59/100 (%59) | 0,728 | 38 |
 
 İlk denemede her iki yönde birer güçlü bölüm yeterli sayılıyordu. Bu kural 90 yorumu karma işaretledi. Bölüm oranı eşiği bu bulgudan sonra eklendi ve aynı 100 yorumda karma tahminlerin sayısı 24’e indi. Bu sonuç bir geliştirme ölçümüdür. Doğal yorumlarda karma duygu başarısını ölçmek için gerçek karma etiketleri gerekir.
 
 **Karma duygu içeren gerçek yorumlar.** IMDb’nin etiketsiz bölümünden 36 gerçek yorum seçildi. İlk grupta 16 karşıtlık bağlacı içeren ve 8 bu bağlaçları içermeyen kısa yorum var. Diğer 12 yorum, karşıtlık bağlacının çevresinde olumlu ve olumsuz sözcükler bulunan örneklerden seçildi. Sonuçları tekrar üretmek için [yorum kimlikleri ve referans etiketleri](examples/imdb_mixed_labels.csv) yeterli. Komut, yorumları Stanford arşivinden yerelde okur.
 
-Referans etiketlerini bir dil modeli, sınıflandırıcının tahminlerini görmeden yorumları okuyarak atadı. Bir filme ilişkin belirgin bir övgü ve belirgin bir eleştiri aynı yorumda bulunuyorsa `MIXED` kullanıldı. İnsan doğrulaması yapılmadı. Küçük örneklem, karşıtlık içeren yorumlar ağırlıkta seçildiği için genel IMDb dağılımını temsil etmiyor. Ölçümde mevcut eşikler kullanıldı.
+Referans etiketlerini bir dil modeli, sınıflandırıcının tahminlerini görmeden yorumları okuyarak atadı. Bir filme ilişkin belirgin bir övgü ve belirgin bir eleştiri aynı yorumda bulunuyorsa `MIXED` kullanıldı. İnsan doğrulaması yapılmadı. Küçük örneklem, karşıtlık içeren yorumlar ağırlıkta seçildiği için genel IMDb dağılımını temsil etmiyor.
 
 | Yöntem | Doğruluk | Makro F1 | Karma precision | Karma recall | Karma F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Yorumun tamamı | 28/36 (%77,8) | 0,571 | — | 0/7 (%0) | 0,000 |
-| Bölüm bazlı | 24/36 (%66,7) | 0,653 | 4/12 (%33,3) | 4/7 (%57,1) | 0,421 |
+| Bölüm bazlı, %35 eşik | 24/36 (%66,7) | 0,653 | 4/12 (%33,3) | 4/7 (%57,1) | 0,421 |
+| Bölüm bazlı, %30 eşik | 26/36 (%72,2) | 0,724 | 7/16 (%43,8) | 7/7 (%100) | 0,609 |
 
-Bölüm bazlı kural, referans etiketlere göre dört karma yorumu buldu. Sekiz olumlu veya olumsuz yorumu karma saydı, üç karma yorumu da kaçırdı.
+Bölüm oranı ve model skoru eşiklerini, bağlaç şartını ve uzunluğa göre ağırlıklandırmayı önce [22 ayrı gerçek yorumda](examples/imdb_mixed_dev_labels.csv) karşılaştırdım. Bu sette karma F1 skoru 0,364’ten 0,500’e çıktı. Aynı dil modeli etiketleme yöntemiyle hazırlanan geliştirme setinden iki oyun yorumu değerlendirme öncesi çıkarıldı. %30 oranı ve 0,85 skoru bu geliştirme setinde seçildi. 36 yorumluk örnekte %30 eşik, üç ek karma yorumu yakaladı ve dokuz tek kutuplu yorumu karma işaretledi. 100 IMDb yorumunda %35 eşik daha fazla ikili etiketle eşleştiği için varsayılan olarak kullanılıyor.
 
 ## İyileştirme alanları
 
 - Karma etiketleri birden fazla insan değerlendiriciyle doğrulayıp anlaşmazlıkları incelemek.
-- Model skoru eşiğini ve bölüm oranını ayrı bir doğrulama kümesinde seçip bağımsız bir test kümesinde son ölçümü yapmak.
+- Eşik seçimini daha büyük bir doğrulama kümesinde tekrarlayıp sonucu insan etiketli, daha önce görülmemiş bir test kümesinde ölçmek.
 - İroni, olumsuzlama ve çok uzun yorumlar için hata analizi yapmak. Model, her çağrıda metni 512 token ile sınırlar.

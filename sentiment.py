@@ -21,6 +21,7 @@ MODEL_DIR = Path(__file__).resolve().parent / ".models" / MODEL_REVISION
 IMDB_URL = "https://ai.stanford.edu/~amaas/data/sentiment/aclImdb_v1.tar.gz"
 IMDB_FILE = Path(__file__).resolve().parent / ".data" / "aclImdb_v1.tar.gz"
 IMDB_MIXED_LABELS = Path(__file__).resolve().parent / "examples" / "imdb_mixed_labels.csv"
+IMDB_MIXED_DEV_LABELS = IMDB_MIXED_LABELS.with_name("imdb_mixed_dev_labels.csv")
 LABELS = ("NEGATIVE", "POSITIVE", "MIXED")
 STRONG_EVIDENCE = 0.85
 MIN_EVIDENCE_SHARE = 0.35
@@ -76,8 +77,8 @@ def imdb_test_sample():
         return read_imdb_reviews(archive, picked)
 
 
-def imdb_mixed_sample():
-    with IMDB_MIXED_LABELS.open(encoding="utf-8", newline="") as stream:
+def imdb_mixed_sample(labels_path=IMDB_MIXED_LABELS):
+    with labels_path.open(encoding="utf-8", newline="") as stream:
         labels = list(csv.DictReader(stream))
     review_ids = [row["review_id"] for row in labels]
     if len(set(review_ids)) != len(labels) or any(not review_id.isascii() or not review_id.isdecimal() for review_id in review_ids):
@@ -119,7 +120,7 @@ class Classifier:
             for text, row, index in zip(texts, probabilities, probabilities.argmax(axis=1))
         ]
 
-    def analyze(self, text):
+    def analyze(self, text, min_share=MIN_EVIDENCE_SHARE):
         text = text.strip()
         if not text:
             raise ValueError("Enter a non-empty review.")
@@ -132,7 +133,7 @@ class Classifier:
                 evidence.extend(self.predict(segments[start:start + 32]))
         strong_votes = Counter(item["label"] for item in evidence if item["score"] >= STRONG_EVIDENCE)
         mixed = all(
-            strong_votes[label] / len(evidence) >= MIN_EVIDENCE_SHARE for label in self.labels
+            strong_votes[label] / len(evidence) >= min_share for label in self.labels
         )
         return {
             "label": "MIXED" if mixed else document["label"],
@@ -177,17 +178,26 @@ def main():
     mode.add_argument("--evaluate", type=Path, help="Evaluate a CSV with text and label columns.")
     mode.add_argument("--imdb-sample", action="store_true", help="Evaluate 100 IMDb test reviews.")
     mode.add_argument("--imdb-mixed", action="store_true", help="Evaluate reference labels for real mixed IMDb reviews.")
+    mode.add_argument("--imdb-mixed-dev", action="store_true", help="Evaluate the development set used for rule selection.")
+    parser.add_argument(
+        "--mixed-share", type=float, default=MIN_EVIDENCE_SHARE,
+        help="Minimum share of evidence for each polarity, from 0 to 0.5 (default: 0.35).",
+    )
     args = parser.parse_args()
+    if not 0 < args.mixed_share <= 0.5:
+        parser.error("--mixed-share must be greater than 0 and at most 0.5.")
     if args.text is not None:
         if not args.text.strip():
             parser.error("--text must contain a review.")
-        print(json.dumps(Classifier().analyze(args.text), indent=2))
+        print(json.dumps(Classifier().analyze(args.text, args.mixed_share), indent=2))
         return
 
     if args.imdb_sample:
         rows = imdb_test_sample()
     elif args.imdb_mixed:
         rows = imdb_mixed_sample()
+    elif args.imdb_mixed_dev:
+        rows = imdb_mixed_sample(IMDB_MIXED_DEV_LABELS)
     else:
         with args.evaluate.open(encoding="utf-8-sig", newline="") as stream:
             rows = list(csv.DictReader(stream))
@@ -197,7 +207,7 @@ def main():
     ):
         parser.error("The CSV must contain examples with text and valid label fields.")
     classifier = Classifier()
-    results = [classifier.analyze(row["text"]) for row in rows]
+    results = [classifier.analyze(row["text"], args.mixed_share) for row in rows]
     labels = [row["label"] for row in rows]
     print(json.dumps({
         "document_baseline": metrics(labels, [row["document_label"] for row in results]),
